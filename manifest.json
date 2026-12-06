@@ -1,0 +1,25 @@
+{
+  "id": "./",
+  "name": "FinTrack Personal Finance",
+  "short_name": "FinTrack",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#faf6f3",
+  "theme_color": "#e06c53",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "Icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "SplashIcon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
