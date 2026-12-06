@@ -1810,8 +1810,8 @@ function AreaChart({ data = [], height = 250, isDark, isPrivacy }) {
          if (ledgerTypeFilter === 'EXPENSE') defined = appData?.settings?.expenseCats || [];
          else if (ledgerTypeFilter === 'INCOME') defined = appData?.settings?.incomeCats || [];
          else defined = Array.from(new Set([...(appData?.settings?.incomeCats||[]), ...(appData?.settings?.expenseCats||[])]));
-         const historical = Array.from(new Set(parsedData.filter(d => d.rawType !== 'TRANSFER').map(d => d.category))).filter(Boolean);
-         const extras = historical.filter(c => !defined.includes(c) && c !== 'TRANSFER').sort();
+         const historical = Array.from(new Set(parsedData.filter(d => d.rawType !== 'TRANSFER' && (ledgerTypeFilter === 'ALL' || d.rawType === ledgerTypeFilter)).map(d => d.category))).filter(Boolean);
+         const extras = historical.filter(c => !includesCI(defined, c) && c !== 'TRANSFER').sort();
          return ['All Categories', ...defined, ...extras];
       }, [appData.settings, parsedData, ledgerTypeFilter]);
 
