@@ -887,7 +887,7 @@ function AreaChart({ data = [], height = 250, isDark, isPrivacy }) {
                         {topTags.length === 0 ? <p className="text-xs text-slate-500 font-medium">No tags used.</p> : (
                             <div className="space-y-5">
                                 {topTags.map((tag, idx) => { 
-                                    cconst pct = totalExpenseNonInv > 0 ? (tag.total / totalExpenseNonInv) * 100 : 0;
+                                    const pct = totalExpenseNonInv > 0 ? (tag.total / totalExpenseNonInv) * 100 : 0;
                                     const maxTagTotal = topTags[0]?.total || 1;
                                     return (
                                         <div key={`tag_${idx}`}>
