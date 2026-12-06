@@ -765,17 +765,16 @@ function AreaChart({ data = [], height = 250, isDark, isPrivacy }) {
         const avgExpense = useMemo(() => expenseTxns.length > 0 ? totalExpense / expenseTxns.length : 0, [expenseTxns, totalExpense]);
         const totalIncome = useMemo(() => insightsData.filter(r => r.rawType === 'INCOME').reduce((a, b) => a + b.amount, 0), [insightsData]);
 
-        const { topTags, totalTaggedSpend } = useMemo(() => { 
+        const { topTags, totalExpenseNonInv } = useMemo(() => { 
             const map = {}; 
-            let taggedSum = 0;
+            let expSum = 0;
             insightsData.forEach(r => { 
-                if (r.rawType !== 'EXPENSE') return; 
-                const tags = extractTags(r.tags);
-                if (tags.length > 0) taggedSum += r.amount;
-                tags.forEach(t => { map[t] = (map[t] || 0) + r.amount; }); 
+                if (r.rawType !== 'EXPENSE' || (r.category && String(r.category).toLowerCase() === 'investment')) return; 
+                expSum += r.amount;
+                extractTags(r.tags).forEach(t => { map[t] = (map[t] || 0) + r.amount; }); 
             }); 
             const list = Object.entries(map).map(([name, total]) => ({name, total})).sort((a,b) => b.total - a.total).slice(0, 10); 
-            return { topTags: list, totalTaggedSpend: taggedSum };
+            return { topTags: list, totalExpenseNonInv: expSum };
         }, [insightsData]);
 
         const largestTxns = useMemo(() => { return [...expenseTxns].sort((a,b) => b.amount - a.amount).slice(0, 5); }, [expenseTxns]);
@@ -888,7 +887,7 @@ function AreaChart({ data = [], height = 250, isDark, isPrivacy }) {
                         {topTags.length === 0 ? <p className="text-xs text-slate-500 font-medium">No tags used.</p> : (
                             <div className="space-y-5">
                                 {topTags.map((tag, idx) => { 
-                                    const pct = totalTaggedSpend > 0 ? (tag.total / totalTaggedSpend) * 100 : 0;
+                                    cconst pct = totalExpenseNonInv > 0 ? (tag.total / totalExpenseNonInv) * 100 : 0;
                                     const maxTagTotal = topTags[0]?.total || 1;
                                     return (
                                         <div key={`tag_${idx}`}>
