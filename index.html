@@ -570,111 +570,181 @@ function LockScreen({ correctPin, onUnlock }) {
       );
     }
 
-function AreaChart({ data = [], height = 250, isDark, isPrivacy }) {
+function AreaChart({ data = [], height = 240, isDark, isPrivacy }) {
       const [hoverIndex, setHoverIndex] = useState(null);
+      const [enabled, setEnabled] = useState({ in: true, out: true, inv: true, avail: true });
+      const svgRef = useRef(null);
 
-      // Automatically clear tooltip if the date range changes
-      useEffect(() => {
-        setHoverIndex(null);
-      }, [data]);
-
+      useEffect(() => { setHoverIndex(null); }, [data]);
       if (!data || data.length === 0) return null;
 
-      const isScrollable = data.length > 12; 
-      const width = isScrollable ? Math.max(600, data.length * 52) : 600;
-      const pad = { t: 15, r: 15, b: 25, l: 65 }; 
-      const gW = width - pad.l - pad.r; 
-      const gH = height - pad.t - pad.b;
+      const SERIES = [
+        { key: 'in', label: 'Income', color: '#10b981', grad: 'gfIN' },
+        { key: 'out', label: 'Spend', color: '#f43f5e', grad: 'gfOUT' },
+        { key: 'inv', label: 'Invested', color: '#f59e0b', grad: 'gfINV' },
+        { key: 'avail', label: 'Availability', color: '#e06c53', grad: 'gfAVAIL', dashed: true }
+      ];
 
-      let min = 0, max = 0; 
-      data.forEach(d => { 
-        if(d.in > max) max = d.in; 
-        if(d.out > max) max = d.out; 
-        if(d.avail > max) max = d.avail; 
-        if(d.inv > max) max = d.inv; 
-        if(d.avail < min) min = d.avail; 
-        if(d.inv < min) min = d.inv; 
-      }); 
-      if(max === 0) max = 10000; 
-      const range = max - min;
-
-      const getX = (i) => pad.l + (i / Math.max(data.length - 1, 1)) * gW; 
-      const getY = (v) => { 
-        const rawY = pad.t + gH - ((v - min) / range) * gH; 
-        return isNaN(rawY) ? pad.t + gH : rawY; 
+      const activeSeries = SERIES.filter(s => enabled[s.key]);
+      const toggleSeries = (key) => {
+        setEnabled(prev => {
+          const next = { ...prev, [key]: !prev[key] };
+          if (!Object.values(next).some(Boolean)) return prev;
+          return next;
+        });
       };
 
-      const makePath = (k) => data.map((d, i) => (i === 0 ? 'M' : 'L') + ' ' + getX(i) + ' ' + getY(d[k])).join(' ');
-      const makeArea = (k) => makePath(k) + ' L ' + getX(data.length - 1) + ' ' + getY(0) + ' L ' + getX(0) + ' ' + getY(0) + ' Z';
-      
-      const safeHoverIndex = (hoverIndex !== null && hoverIndex >= 0 && hoverIndex < data.length) ? hoverIndex : null;
-      let toolX = safeHoverIndex !== null ? getX(safeHoverIndex) : 0;
-      
+      const width = 760;
+      const pad = { t: 18, r: 16, b: 32, l: 58 };
+      const gW = width - pad.l - pad.r;
+      const gH = height - pad.t - pad.b;
+
+      let min = 0, max = 0;
+      data.forEach(d => {
+        activeSeries.forEach(s => {
+          const v = d[s.key] || 0;
+          if (v > max) max = v;
+          if (v < min) min = v;
+        });
+      });
+      if (max === 0 && min === 0) max = 10000;
+      max = max > 0 ? max * 1.08 : max;
+      min = min < 0 ? min * 1.08 : min;
+      const range = (max - min) || 1;
+
+      const getX = (i) => data.length === 1 ? pad.l + gW / 2 : pad.l + (i / (data.length - 1)) * gW;
+      const getY = (v) => { const y = pad.t + gH - ((v - min) / range) * gH; return isNaN(y) ? pad.t + gH : y; };
+
+      const makeSmoothPath = (k) => {
+        if (data.length === 1) return `M ${getX(0)} ${getY(data[0][k])}`;
+        const pts = data.map((d, i) => [getX(i), getY(d[k] || 0)]);
+        let path = `M ${pts[0][0]} ${pts[0][1]}`;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+          const cx = (x0 + x1) / 2;
+          path += ` C ${cx} ${y0}, ${cx} ${y1}, ${x1} ${y1}`;
+        }
+        return path;
+      };
+      const makeArea = (k) => data.length === 1 ? '' : `${makeSmoothPath(k)} L ${getX(data.length - 1)} ${getY(0)} L ${getX(0)} ${getY(0)} Z`;
+
+      const handlePointer = (clientX) => {
+        if (!svgRef.current) return;
+        const rect = svgRef.current.getBoundingClientRect();
+        const relX = ((clientX - rect.left) / rect.width) * width;
+        const clamped = Math.max(pad.l, Math.min(width - pad.r, relX));
+        const idx = data.length === 1 ? 0 : Math.round(((clamped - pad.l) / gW) * (data.length - 1));
+        setHoverIndex(Math.max(0, Math.min(data.length - 1, idx)));
+      };
+
+      const safeIdx = (hoverIndex !== null && hoverIndex >= 0 && hoverIndex < data.length) ? hoverIndex : null;
+      const displayIdx = safeIdx !== null ? safeIdx : data.length - 1;
+      const item = data[displayIdx];
+      const spendPct = item.in > 0 ? ((item.out / item.in) * 100).toFixed(0) : null;
+      const invPct = item.in > 0 ? ((item.inv / item.in) * 100).toFixed(0) : null;
+      const savPct = item.in > 0 ? (((item.in - item.out) / item.in) * 100).toFixed(0) : null;
+
+      const primaryKey = enabled.out ? 'out' : enabled.in ? 'in' : enabled.avail ? 'avail' : 'inv';
+      const avgVal = data.reduce((s, d) => s + (d[primaryKey] || 0), 0) / data.length;
+      const labelStep = data.length > 12 ? Math.ceil(data.length / 7) : 1;
+
       return (
-        <div className="w-full overflow-x-auto hide-scrollbar">
-          <div className="flex justify-end gap-3 sm:gap-5 text-[9px] sm:text-[10px] font-extrabold tracking-widest mb-4 uppercase">
-            <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-brand-income"></span> Income</span>
-            <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-brand-expense"></span> Spend</span>
-            <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#f59e0b]"></span> Invested</span>
-            <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#e06c53]"></span> Availability</span>
-          </div>
-          <svg viewBox={`0 0 ${width} ${height}`} style={{ minWidth: isScrollable ? `${width}px` : '100%' }} className="w-full h-auto font-sans relative">
-            <defs>
-              <linearGradient id="gIN" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#10b981" stopOpacity="0.05"/><stop offset="100%" stopColor="#10b981" stopOpacity="0"/></linearGradient>
-              <linearGradient id="gOUT" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#f43f5e" stopOpacity="0.05"/><stop offset="100%" stopColor="#f43f5e" stopOpacity="0"/></linearGradient>
-            </defs>
-            {[0, 0.5, 1].map(pct => { 
-              const y = pad.t + gH * (1 - pct); 
-              const val = min + range * pct; 
-              return ( 
-                <g key={`line_${pct}`}>
-                  <line x1={pad.l} y1={y} x2={width - pad.r} y2={y} stroke={isDark ? '#27272a' : '#e2e8f0'} strokeDasharray="5 5" />
-                  <text x={pad.l - 10} y={y + 4} textAnchor="end" className="text-[10px] md:text-[9px] fill-slate-400 font-bold blur-money">{formatCompact(val, isPrivacy)}</text>
-                </g> 
-              ); 
-            })}
-            {min < 0 && <line x1={pad.l} y1={getY(0)} x2={width - pad.r} y2={getY(0)} stroke={isDark ? '#3f3f46' : '#cbd5e1'} strokeDasharray="5 5" strokeWidth="1" />}
-            <path d={makeArea('in')} fill="url(#gIN)" pointerEvents="none" />
-            <path d={makePath('in')} fill="none" stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
-            <path d={makeArea('out')} fill="url(#gOUT)" pointerEvents="none" />
-            <path d={makePath('out')} fill="none" stroke="#f43f5e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
-            <path d={makePath('inv')} fill="none" stroke="#f59e0b" strokeWidth="2.5" strokeLinecap="round" pointerEvents="none" />
-            <path d={makePath('avail')} fill="none" stroke="#e06c53" strokeWidth="2.5" strokeDasharray="6 4" strokeLinecap="round" pointerEvents="none" />
-            
-            {data.map((d, i) => ( 
-              <g key={`pt_${i}`} pointerEvents="none">
-                <text x={getX(i)} y={height - 5} textAnchor="middle" className="text-[10px] md:text-[9px] fill-slate-500 font-extrabold tracking-wide">{d.label}</text>
-                <circle cx={getX(i)} cy={getY(d.in)} r="5" fill={isDark ? '#121e1f' : '#fff'} stroke="#10b981" strokeWidth="2.5" />
-                <circle cx={getX(i)} cy={getY(d.out)} r="5" fill={isDark ? '#121e1f' : '#fff'} stroke="#f43f5e" strokeWidth="2.5" />
-                <circle cx={getX(i)} cy={getY(d.inv)} r="5" fill={isDark ? '#121e1f' : '#fff'} stroke="#f59e0b" strokeWidth="2.5" />
-                <circle cx={getX(i)} cy={getY(d.avail)} r="5" fill={isDark ? '#121e1f' : '#fff'} stroke="#e06c53" strokeWidth="2.5" />
-              </g> 
-            ))}
-            
-            {safeHoverIndex !== null && (
-              <line x1={getX(safeHoverIndex)} y1={pad.t} x2={getX(safeHoverIndex)} y2={height - pad.b} stroke={isDark ? '#3f3f46' : '#94a3b8'} strokeWidth="1.5" strokeDasharray="4 4" pointerEvents="none" />
+        <div className="w-full select-none">
+          {/* Trend Enable/Disable Pills */}
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SERIES.map(s => {
+                const on = enabled[s.key];
+                return (
+                  <button key={s.key} type="button" onClick={() => toggleSeries(s.key)}
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 border transition-all ${on ? 'bg-white dark:bg-brand-bgDark text-slate-800 dark:text-slate-100 border-slate-300 dark:border-slate-600 shadow-sm' : 'bg-transparent text-slate-400 border-slate-200 dark:border-slate-800 opacity-50 line-through'}`}>
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: s.color }}></span>
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+            {savPct !== null && (
+              <span className={`text-[11px] font-extrabold px-2.5 py-1 rounded-full blur-money ${Number(savPct) >= 0 ? 'bg-emerald-50 text-brand-income dark:bg-emerald-500/10' : 'bg-rose-50 text-brand-expense dark:bg-rose-500/10'}`}>
+                Savings {isPrivacy ? '...' : `${savPct}%`}
+              </span>
             )}
-            
-            {data.map((d, i) => (
-              <rect key={`h_${i}`} x={getX(i) - (gW / Math.max(data.length - 1, 1)) / 2} y={0} width={gW / Math.max(data.length - 1, 1)} height={height} fill="transparent" onMouseEnter={() => setHoverIndex(i)} onMouseLeave={() => setHoverIndex(null)} onTouchStart={() => setHoverIndex(i)} className="cursor-crosshair outline-none" />
-            ))}
-            
-            {safeHoverIndex !== null && data[safeHoverIndex] && (() => {
-               const bX = toolX > width / 2 ? -160 : 10;
-               const item = data[safeHoverIndex];
-               return (
-                   <g transform={`translate(${toolX}, 5)`} pointerEvents="none" className="animate-fade-in z-50">
-                      <rect x={bX} y="0" width="150" height="96" rx="16" fill={isDark ? '#1a2e2f' : '#122b2c'} opacity="0.98" filter="drop-shadow(0 10px 15px rgba(0,0,0,0.15))" />
-                      <text x={bX + 75} y="20" textAnchor="middle" fill="#ffffff" className="text-[12px] md:text-[11px] font-extrabold tracking-wider">{item.label}</text>
-                      <line x1={bX + 15} y1="26" x2={bX + 135} y2="26" stroke={isDark ? '#274041' : '#1a3d3e'} strokeWidth="1" />
-                      <text x={bX + 15} y="42" fill="#94a3b8" className="text-[10px] md:text-[9px] font-bold">Inc:</text><text x={bX + 135} y="42" textAnchor="end" fill="#10b981" className="text-[11px] md:text-[10px] font-black blur-money">{formatCompact(item.in, isPrivacy)}</text>
-                      <text x={bX + 15} y="58" fill="#94a3b8" className="text-[10px] md:text-[9px] font-bold">Exp:</text><text x={bX + 135} y="58" textAnchor="end" fill="#f43f5e" className="text-[11px] md:text-[10px] font-black blur-money">{formatCompact(item.out, isPrivacy)}</text>
-                      <text x={bX + 15} y="74" fill="#94a3b8" className="text-[10px] md:text-[9px] font-bold">Inv:</text><text x={bX + 135} y="74" textAnchor="end" fill="#f59e0b" className="text-[11px] md:text-[10px] font-black blur-money">{formatCompact(item.inv, isPrivacy)}</text>
-                      <text x={bX + 15} y="90" fill="#94a3b8" className="text-[10px] md:text-[9px] font-bold">Avail:</text><text x={bX + 135} y="90" textAnchor="end" fill="#e06c53" className="text-[11px] md:text-[10px] font-black blur-money">{formatCompact(item.avail, isPrivacy)}</text>
-                   </g>
-               );
-            })()}
-          </svg>
+          </div>
+
+          {/* Google Finance-style Top Readout Strip */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3.5 py-2 mb-3 rounded-2xl bg-slate-50 dark:bg-brand-bgDark border border-slate-100 dark:border-slate-800 text-xs">
+            <span className="font-black text-slate-800 dark:text-white">{item.label}</span>
+            {enabled.in && <span className="font-bold text-slate-500 dark:text-slate-400">Inc: <b className="text-brand-income blur-money">{formatCompact(item.in, isPrivacy)}</b></span>}
+            {enabled.out && <span className="font-bold text-slate-500 dark:text-slate-400">Spend: <b className="text-brand-expense blur-money">{formatCompact(item.out, isPrivacy)}</b>{spendPct !== null && <span className="text-[10px] ml-1 text-slate-400 blur-money">({isPrivacy ? '...' : `${spendPct}%`})</span>}</span>}
+            {enabled.inv && <span className="font-bold text-slate-500 dark:text-slate-400">Inv: <b className="text-[#f59e0b] blur-money">{formatCompact(item.inv, isPrivacy)}</b>{invPct !== null && <span className="text-[10px] ml-1 text-slate-400 blur-money">({isPrivacy ? '...' : `${invPct}%`})</span>}</span>}
+            {enabled.avail && <span className="font-bold text-slate-500 dark:text-slate-400">Avail: <b className="text-brand-teal blur-money">{formatCompact(item.avail, isPrivacy)}</b></span>}
+          </div>
+
+          {/* Interactive Chart SVG */}
+          <div className="w-full relative touch-none"
+            onMouseMove={(e) => handlePointer(e.clientX)}
+            onMouseLeave={() => setHoverIndex(null)}
+            onTouchStart={(e) => e.touches[0] && handlePointer(e.touches[0].clientX)}
+            onTouchMove={(e) => e.touches[0] && handlePointer(e.touches[0].clientX)}
+            onTouchEnd={() => setHoverIndex(null)}>
+            <svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} className="w-full h-auto font-sans overflow-visible cursor-crosshair">
+              <defs>
+                {SERIES.map(s => (
+                  <linearGradient key={s.grad} id={s.grad} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={s.color} stopOpacity="0.18" />
+                    <stop offset="100%" stopColor={s.color} stopOpacity="0" />
+                  </linearGradient>
+                ))}
+              </defs>
+
+              {/* Y-Axis Gridlines */}
+              {[0, 0.33, 0.66, 1].map(pct => {
+                const y = pad.t + gH * (1 - pct);
+                const val = min + range * pct;
+                return (
+                  <g key={`gl_${pct}`}>
+                    <line x1={pad.l} y1={y} x2={width - pad.r} y2={y} stroke={isDark ? '#27272a' : '#f1f5f9'} strokeWidth="1" />
+                    <text x={pad.l - 8} y={y + 4} textAnchor="end" className="text-[10px] fill-slate-400 font-semibold blur-money">{formatCompact(val, isPrivacy)}</text>
+                  </g>
+                );
+              })}
+
+              {/* Dotted Period Average Baseline */}
+              {data.length > 1 && (
+                <g pointerEvents="none">
+                  <line x1={pad.l} y1={getY(avgVal)} x2={width - pad.r} y2={getY(avgVal)} stroke={isDark ? '#52525b' : '#cbd5e1'} strokeDasharray="3 4" strokeWidth="1.2" />
+                  <text x={width - pad.r} y={getY(avgVal) - 5} textAnchor="end" className="text-[9px] fill-slate-400 font-bold blur-money">Avg {formatCompact(avgVal, isPrivacy)}</text>
+                </g>
+              )}
+
+              {/* Smooth Area Fills & Trend Lines */}
+              {activeSeries.map(s => (
+                <g key={s.key} pointerEvents="none">
+                  {!s.dashed && data.length > 1 && <path d={makeArea(s.key)} fill={`url(#${s.grad})`} />}
+                  <path d={makeSmoothPath(s.key)} fill="none" stroke={s.color} strokeWidth="2.4" strokeDasharray={s.dashed ? '5 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
+                </g>
+              ))}
+
+              {/* X-Axis Labels */}
+              {data.map((d, i) => (i % labelStep === 0 || i === data.length - 1) ? (
+                <text key={`xl_${i}`} x={getX(i)} y={height - 6} textAnchor="middle" className={`text-[10px] font-bold ${safeIdx === i ? 'fill-slate-800 dark:fill-white' : 'fill-slate-400'}`}>{d.label}</text>
+              ) : null)}
+
+              {/* Active Crosshair, Dots & Bottom Date Pill */}
+              {safeIdx !== null && (
+                <g pointerEvents="none">
+                  <line x1={getX(safeIdx)} y1={pad.t} x2={getX(safeIdx)} y2={height - pad.b} stroke={isDark ? '#71717a' : '#94a3b8'} strokeWidth="1.2" strokeDasharray="3 3" />
+                  {activeSeries.map(s => (
+                    <circle key={`dot_${s.key}`} cx={getX(safeIdx)} cy={getY(item[s.key] || 0)} r="5" fill={s.color} stroke={isDark ? '#292524' : '#ffffff'} strokeWidth="2.5" />
+                  ))}
+                  <g transform={`translate(${Math.max(pad.l + 32, Math.min(width - pad.r - 32, getX(safeIdx)))}, ${height - 22})`}>
+                    <rect x="-34" y="0" width="68" height="20" rx="10" fill={isDark ? '#f8fafc' : '#1e293b'} />
+                    <text x="0" y="13.5" textAnchor="middle" fill={isDark ? '#0f172a' : '#ffffff'} className="text-[10px] font-extrabold">{item.label}</text>
+                  </g>
+                </g>
+              )}
+            </svg>
+          </div>
         </div>
       );
     }
@@ -1903,6 +1973,29 @@ function AreaChart({ data = [], height = 250, isDark, isPrivacy }) {
       const totalBalance = Object.values(accountBalances).reduce((s, a) => s + a.current, 0);
       const chartData = useMemo(() => monthlyAggsForAllTime.filter(r => filterByPeriod(new Date(r.year, r.monthIdx, 1), r.year, r.monthIdx)), [monthlyAggsForAllTime, period, latestInfo, customFrom, customTo]);
 
+      const dashboardChartData = useMemo(() => {
+        const isShortCustom = period === 'Custom' && customFrom && customTo && ((parseDateLocal(customTo) - parseDateLocal(customFrom)) / 86400000 <= 60);
+        const useDaily = period === 'This Month' || period === 'Last Month' || isShortCustom;
+        if (!useDaily) {
+          const multiYear = new Set(chartData.map(d => d.year)).size > 1;
+          return chartData.map(d => ({ ...d, label: multiYear ? `${d.label} '${String(d.year).slice(-2)}` : d.label }));
+        }
+        const dayMap = {};
+        analyticsFiltered.forEach(r => {
+          const k = r.date;
+          if (!dayMap[k]) dayMap[k] = { key: k, label: formatDateShort(k), in: 0, out: 0, inv: 0 };
+          if (r.rawType === 'INCOME') dayMap[k].in += r.amount;
+          else if (r.category && String(r.category).toLowerCase() === 'investment') dayMap[k].inv += r.amount;
+          else if (r.rawType === 'EXPENSE') dayMap[k].out += r.amount;
+        });
+        let run = 0;
+        return Object.keys(dayMap).sort().map(k => {
+          const d = dayMap[k];
+          const avail = run + d.in;
+          run += (d.in - d.out - d.inv);
+          return { ...d, avail };
+        });
+      }, [chartData, analyticsFiltered, period, customFrom, customTo]);
       const topMerchants = useMemo(() => {
         const m = {};
         analyticsFiltered.filter(r => r.rawType === 'EXPENSE' && (!r.category || String(r.category).toLowerCase() !== 'investment')).forEach(r => { const raw = String(r.description || 'Unknown').trim(); const key = raw.toLowerCase(); if (!m[key]) m[key] = { name: raw, cat: r.category, total: 0 }; m[key].total += r.amount; });
@@ -2027,7 +2120,7 @@ function AreaChart({ data = [], height = 250, isDark, isPrivacy }) {
                      </div>
                   )}
                   <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">{[{ label:'Income', val:mIN, type:'income' }, { label:'Expenses', val:mOUT, type:'expense' }, { label:'Invested', val:mINV, type:'invested' }, { label:'Balance', val:totalBalance, type:'balance' }, { label:'Savings Rate', val:`${savRate}%`, type:'savings', raw:true }].map((m, i) => (<div key={i} className={i===4?'col-span-2 lg:col-span-1':''}><MetricCard title={m.label} value={m.raw && isPrivacyMode ? '......' : (m.raw ? m.val : formatINR(m.val, isPrivacyMode))} type={m.type} isDark={isDarkMode} /></div>))}</div>
-                  <div className="modern-card p-5 sm:p-8"><div className="mb-6"><h3 className="text-sm font-extrabold tracking-wide">Calculated Cashflow Trend</h3></div>{chartData.length > 0 ? <AreaChart data={chartData} isDark={isDarkMode} isPrivacy={isPrivacyMode} /> : <div className="h-40 flex items-center justify-center text-slate-400 text-sm font-medium">No data for chart.</div>}</div>
+                  <div className="modern-card p-5 sm:p-8"><div className="mb-4"><h3 className="text-sm font-extrabold tracking-wide">Calculated Cashflow Trend</h3></div>{dashboardChartData.length > 0 ? <AreaChart data={dashboardChartData} isDark={isDarkMode} isPrivacy={isPrivacyMode} /> : <div className="h-40 flex items-center justify-center text-slate-400 text-sm font-medium">No data for chart.</div>}</div>
                   <div className="modern-card p-5 sm:p-8"><h3 className="text-sm font-extrabold mb-6 tracking-wide">Top Spending Destinations</h3><TopExpensesList data={topMerchants} totalExpense={mOUT} isPrivacy={isPrivacyMode} /></div>
                 </div>
               )}
