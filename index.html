@@ -186,7 +186,7 @@
             const i = tx.findIndex(t => t.row_index === o.id);
             if (o.op === 'upsert' && o.txn) {
                 const row = { ...o.txn, row_index: o.id, amount: parseFloat(o.txn.amount), pending: true };
-                if (i > -1) tx[i] = { ...tx[i], ...row }; else tx.unshift(row);
+                if (i > -1) tx[i] = { ...tx[i], ...row }; else tx.push(row);
             } else if (o.op === 'patch' && i > -1) {
                 tx[i] = { ...tx[i], ...(o.updates || {}), pending: true };
             } else if (o.op === 'delete' && i > -1) {
@@ -1121,7 +1121,7 @@ function AreaChart({ data = [], height = 250, isDark, isPrivacy }) {
         const prepared = list.map(x => canonTxn({ ...x, row_index: x.row_index || newTxnId() }, settings));
         onSave(prev => {
           const tx = [...(prev.transactions || [])];
-          prepared.forEach(p => { const opt = { ...p, amount: parseFloat(p.amount), pending: true }; const i = tx.findIndex(t => t.row_index === p.row_index); if (i > -1) tx[i] = opt; else tx.unshift(opt); });
+          prepared.forEach(p => { const opt = { ...p, amount: parseFloat(p.amount), pending: true }; const i = tx.findIndex(t => t.row_index === p.row_index); if (i > -1) tx[i] = opt; else tx.push(opt); });
           return { ...prev, transactions: tx };
         });
         queueOps(prepared.map(p => ({ op: 'upsert', id: p.row_index, txn: p })));
@@ -1776,7 +1776,7 @@ function AreaChart({ data = [], height = 250, isDark, isPrivacy }) {
 
       const parsedData = useMemo(() => { const st = appData.settings || {}; return (appData.transactions || []).map((r, i) => { 
           const d = new Date(r.date); const rawType = canonType(r.type); return { ...r, id: i, amount: parseAmt(r.amount), monthIdx: isNaN(d.getMonth()) ? -1 : d.getMonth(), year: isNaN(d.getFullYear()) ? -1 : d.getFullYear(), rawType, category: canonCategory(r.category, rawType, st), account: canonAccount(r.account, st.accounts), transfer_to: canonAccount(r.transfer_to, st.accounts) }; 
-      }).filter(r => r.amount > 0 && r.year !== -1).sort((a,b) => new Date(b.date) - new Date(a.date)); }, [appData.transactions, appData.settings]);
+      }).filter(r => r.amount > 0 && r.year !== -1).sort((a,b) => (new Date(b.date) - new Date(a.date)) || (b.id - a.id)); }, [appData.transactions, appData.settings]);
 
       const activeData = useMemo(() => { const ex = appData.excludedCats || []; return parsedData.filter(t => !includesCI(ex, t.category)); }, [parsedData, appData.excludedCats]);
 
@@ -1877,7 +1877,7 @@ function AreaChart({ data = [], height = 250, isDark, isPrivacy }) {
           arr.forEach(g => g.entries.sort((a,b) => {
             let vA = a[sortConfig.key]; let vB = b[sortConfig.key];
             if (sortConfig.key==='amount') { vA = parseFloat(vA)||0; vB = parseFloat(vB)||0; } else if (sortConfig.key==='date') { vA = new Date(vA).getTime(); vB = new Date(vB).getTime(); } else { vA = String(vA||'').toLowerCase(); vB = String(vB||'').toLowerCase(); }
-            if (vA < vB) return sortConfig.direction==='asc' ? -1 : 1; if (vA > vB) return sortConfig.direction==='asc' ? 1 : -1; return 0;
+            if (vA < vB) return sortConfig.direction==='asc' ? -1 : 1; if (vA > vB) return sortConfig.direction==='asc' ? 1 : -1; return sortConfig.direction==='asc' ? (a.id - b.id) : (b.id - a.id);
           }));
           return arr;
       }, [ledgerFiltered, sortConfig]);
